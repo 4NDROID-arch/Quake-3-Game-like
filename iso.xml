@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<iso_project>
+    <track type="data">
+        <identifiers
+            system="PLAYSTATION"
+            volume="NITRO_ARENA"
+            volume_set="NITRO_ARENA"
+            publisher="YES7USER"
+            data_preparer="NITRO ARENA"
+            application="PLAYSTATION"
+            copyright="README.TXT;1"
+        />
+        <directory_tree>
+            <file name="SYSTEM.CNF"
+                  type="data"
+                  source="${PROJECT_SOURCE_DIR}/system.cnf"/>
+
+            <file name="NITRO.EXE"
+                  type="data"
+                  source="nitro.exe"/>
+        </directory_tree>
+    </track>
+</iso_project>
