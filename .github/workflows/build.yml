@@ -1,0 +1,133 @@
+name: NITRO ARENA PS1 Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake ninja-build \
+            git curl jq unzip \
+            tar xz-utils \
+            mame-tools
+
+      - name: Download PSn00bSDK
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p "$RUNNER_TEMP/psn00bsdk"
+
+          API="https://api.github.com/repos/Lameguy64/PSn00bSDK/releases/latest"
+
+          URL=$(curl -fsSL "$API" | jq -r '
+            [.assets[]
+            | select(.name | ascii_downcase | test("linux"))
+            | select(.name | test("\\.(zip|tar\\.gz|tgz)$"))]
+            | first
+            | .browser_download_url // empty
+          ')
+
+          if [ -z "$URL" ]; then
+            echo "No Linux SDK archive found in latest release."
+            exit 1
+          fi
+
+          echo "Downloading: $URL"
+          curl -fL "$URL" -o "$RUNNER_TEMP/sdk.archive"
+
+          if unzip -t "$RUNNER_TEMP/sdk.archive" >/dev/null 2>&1; then
+            unzip -q "$RUNNER_TEMP/sdk.archive" \
+              -d "$RUNNER_TEMP/psn00bsdk"
+          else
+            mkdir -p "$RUNNER_TEMP/psn00bsdk"
+            tar -xf "$RUNNER_TEMP/sdk.archive" \
+              -C "$RUNNER_TEMP/psn00bsdk"
+          fi
+
+          SDK_CMAKE=$(find "$RUNNER_TEMP/psn00bsdk" \
+            -path '*/lib/libpsn00b/cmake/sdk.cmake' \
+            -print -quit)
+
+          if [ -z "$SDK_CMAKE" ]; then
+            echo "SDK installation layout not recognized."
+            find "$RUNNER_TEMP/psn00bsdk" -maxdepth 4 -type f
+            exit 1
+          fi
+
+          SDK_LIBS="$(dirname "$(dirname "$SDK_CMAKE")")"
+
+          echo "PSN00BSDK_LIBS=$SDK_LIBS" >> "$GITHUB_ENV"
+
+          SDK_BIN="$(dirname "$SDK_LIBS")/bin"
+
+          if [ -x "$SDK_BIN/mipsel-none-elf-gcc" ]; then
+            echo "$SDK_BIN" >> "$GITHUB_PATH"
+          else
+            GCC_PATH=$(find "$RUNNER_TEMP/psn00bsdk" \
+              -name mipsel-none-elf-gcc \
+              -type f -print -quit)
+
+            if [ -z "$GCC_PATH" ]; then
+              echo "MIPS compiler not found."
+              exit 1
+            fi
+
+            echo "$(dirname "$GCC_PATH")" >> "$GITHUB_PATH"
+          fi
+
+      - name: Verify SDK
+        run: |
+          mipsel-none-elf-gcc --version
+          test -f "$PSN00BSDK_LIBS/cmake/sdk.cmake"
+
+      - name: Configure
+        run: cmake --preset default .
+
+      - name: Build PS1 disc
+        run: cmake --build build --parallel 2
+
+      - name: Convert to CHD
+        shell: bash
+        run: |
+          set -e
+
+          CUE=$(find build -maxdepth 2 \
+            -iname 'nitro.cue' -print -quit)
+
+          if [ -z "$CUE" ]; then
+            echo "NITRO CUE image not found."
+            find build -maxdepth 3 -type f
+            exit 1
+          fi
+
+          chdman createcd \
+            -i "$CUE" \
+            -o build/NITRO_ARENA.chd
+
+      - name: Upload PS1 files
+        uses: actions/upload-artifact@v4
+        with:
+          name: NITRO-ARENA-PS1
+          path: |
+            build/NITRO_ARENA.chd
+            build/nitro.bin
+            build/nitro.cue
+            build/nitro.exe
+          if-no-files-found: warn
+          retention-days: 14
